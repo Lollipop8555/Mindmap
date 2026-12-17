@@ -14,6 +14,7 @@ export function useShortcuts(options: { fit: () => void; zoomBy: (factor: number
   const view = useViewStore()
 
   function onKeydown(event: KeyboardEvent) {
+    if (docs.embedded) return
     const meta = event.metaKey || event.ctrlKey
 
     if (event.key === 'Escape') {

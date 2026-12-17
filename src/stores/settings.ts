@@ -35,6 +35,7 @@ function read(): Partial<Persisted> {
 
 export const useSettingsStore = defineStore('settings', () => {
   const saved = read()
+  let persistEnabled = true
 
   const theme = ref<ThemeMode>(saved.theme ?? 'auto')
   const layout = ref<LayoutMode>(saved.layout ?? 'two-sided')
@@ -46,6 +47,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const lastDocId = ref<string | null>(saved.lastDocId ?? null)
 
   function persist() {
+    if (!persistEnabled) return
     const payload: Persisted = {
       theme: theme.value,
       layout: layout.value,
@@ -71,6 +73,15 @@ export const useSettingsStore = defineStore('settings', () => {
     const value = theme.value === 'auto' ? (prefersDark ? 'dark' : 'light') : theme.value
     resolvedTheme.value = value
     document.documentElement.dataset.theme = value
+  }
+
+  /** 嵌入视图只借用内存里的外观状态，不把参数写回站点 localStorage */
+  function applyEmbed(next: { theme: ThemeMode; layout: LayoutMode; nodeStyle: NodeStyleId }) {
+    persistEnabled = false
+    theme.value = next.theme
+    layout.value = next.layout
+    nodeStyle.value = next.nodeStyle
+    applyTheme()
   }
 
   if (typeof window !== 'undefined') {
@@ -99,5 +110,6 @@ export const useSettingsStore = defineStore('settings', () => {
     exportTheme,
     lastDocId,
     applyTheme,
+    applyEmbed,
   }
 })

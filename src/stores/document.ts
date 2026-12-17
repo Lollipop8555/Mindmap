@@ -29,6 +29,8 @@ export const useDocumentStore = defineStore('document', () => {
   const saveStatus = ref<SaveStatus>('saved')
   /** 当前文档是否已经写进数据库（新建的草稿在第一次有内容之前是 false） */
   const persisted = ref(false)
+  /** 嵌入视图的文档只存在于内存，不读写 IndexedDB */
+  const embedded = ref(false)
   const undoStack = ref<M.Snapshot[]>([])
   const redoStack = ref<M.Snapshot[]>([])
 
@@ -44,6 +46,7 @@ export const useDocumentStore = defineStore('document', () => {
   let flushing = false
 
   function markDirty(kind: DirtyKind) {
+    if (embedded.value) return
     if (kind === 'full') pendingFull = true
     else if (kind === 'meta') pendingMeta = true
     else for (const id of kind) pendingIds.add(id)
@@ -64,6 +67,7 @@ export const useDocumentStore = defineStore('document', () => {
   }
 
   async function flush(): Promise<void> {
+    if (embedded.value) return
     if (!doc.value || flushing) return
     if (!pendingFull && !pendingMeta && pendingIds.size === 0) return
     const snapshotDoc = doc.value
@@ -144,6 +148,7 @@ export const useDocumentStore = defineStore('document', () => {
     await flush()
     const loaded = await docStore.load(id)
     if (!loaded) return false
+    embedded.value = false
     doc.value = loaded
     persisted.value = true
     revision.value += 1
@@ -157,8 +162,18 @@ export const useDocumentStore = defineStore('document', () => {
    */
   async function openDraft(next: MindDoc): Promise<void> {
     await flush()
+    embedded.value = false
     doc.value = next
     persisted.value = false
+    revision.value += 1
+    resetView()
+  }
+
+  /** 打开嵌入视图：与本地库隔离，仅允许内存内的交互（如折叠） */
+  function openEmbedded(next: MindDoc): void {
+    doc.value = next
+    persisted.value = false
+    embedded.value = true
     revision.value += 1
     resetView()
   }
@@ -166,6 +181,7 @@ export const useDocumentStore = defineStore('document', () => {
   function close() {
     doc.value = null
     persisted.value = false
+    embedded.value = false
     selectedId.value = null
     editingId.value = null
     revision.value += 1
@@ -393,12 +409,14 @@ export const useDocumentStore = defineStore('document', () => {
     editingId,
     saveStatus,
     persisted,
+    embedded,
     canUndo,
     canRedo,
     rootId,
     nodeCount,
     open,
     openDraft,
+    openEmbedded,
     close,
     select,
     startEditing,

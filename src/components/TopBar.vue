@@ -302,7 +302,7 @@ function cycleNodeStyle() {
         v-if="docs.doc"
         class="mm-btn mm-btn--primary tb-share"
         type="button"
-        title="分享 / 导出图片"
+        title="分享 / 导出 / 嵌入"
         @click="view.shareOpen = true"
       >
         <Share2 :size="15" />

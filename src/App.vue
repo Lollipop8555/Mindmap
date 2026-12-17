@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Sidebar from '@/components/Sidebar.vue'
 import TopBar from '@/components/TopBar.vue'
 import Stage from '@/components/Stage.vue'
@@ -10,6 +10,13 @@ import HelpDialog from '@/components/HelpDialog.vue'
 import Toasts from '@/components/Toasts.vue'
 import { useEngine } from '@/composables/useEngine'
 import { useShortcuts } from '@/composables/useShortcuts'
+import {
+  embedConfigToDoc,
+  readEmbedRequest,
+  resolveEmbedRequest,
+  type EmbedBackground,
+  type EmbedRequest,
+} from '@/embed/embed'
 import { useLibraryStore } from '@/stores/library'
 import { useDocumentStore } from '@/stores/document'
 import { useSettingsStore } from '@/stores/settings'
@@ -21,6 +28,45 @@ const settings = useSettingsStore()
 const view = useViewStore()
 
 const { controller, mount } = useEngine()
+
+const embedRequest = readEmbedRequest(window.location)
+const embedMode = Boolean(embedRequest)
+const embedStatus = ref<'loading' | 'ready' | 'error'>(embedMode ? 'loading' : 'ready')
+const embedError = ref('')
+const embedBackground = ref<EmbedBackground>('paper')
+
+const embedStyle = computed<Record<string, string> | undefined>(() => {
+  if (!embedMode) return undefined
+  const background =
+    embedBackground.value === 'white'
+      ? '#ffffff'
+      : embedBackground.value === 'paper'
+        ? 'var(--mm-paper)'
+        : 'transparent'
+  return { '--mm-embed-bg': background }
+})
+
+async function loadEmbed(request: EmbedRequest) {
+  try {
+    const config = await resolveEmbedRequest(request)
+    const doc = embedConfigToDoc(config)
+    if (!doc) throw new Error('导图内容为空')
+    embedBackground.value = config.background
+    settings.applyEmbed({
+      theme: config.theme,
+      layout: config.layout,
+      nodeStyle: config.style,
+    })
+    docs.openEmbedded(doc)
+    document.documentElement.dataset.embed = 'true'
+    document.title = config.title || doc.title || '思维导图'
+    embedStatus.value = 'ready'
+  } catch (error) {
+    console.warn('[mindmap] 嵌入参数解析失败', error)
+    embedError.value = error instanceof Error ? error.message : '嵌入参数无效'
+    embedStatus.value = 'error'
+  }
+}
 
 async function openDoc(id: string) {
   await docs.open(id)
@@ -62,6 +108,11 @@ function flushNow() {
 }
 
 onMounted(async () => {
+  if (embedRequest) {
+    await loadEmbed(embedRequest)
+    return
+  }
+
   await library.refresh()
   await library.ensureSeed()
   await library.refresh()
@@ -99,7 +150,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mm-shell" :data-collapsed="String(settings.sidebarCollapsed)">
+  <div v-if="embedMode && embedStatus === 'loading'" class="mm-embed-state">正在加载导图…</div>
+  <div v-else-if="embedMode && embedStatus === 'error'" class="mm-embed-state">
+    <div class="mm-embed-error">
+      <h1>无法显示嵌入的导图</h1>
+      <p>{{ embedError }}</p>
+      <p class="mm-embed-hint">请检查链接是否完整，或回到导图重新复制 iframe 代码。</p>
+    </div>
+  </div>
+  <div v-else-if="embedMode" class="mm-shell mm-shell--embed" :style="embedStyle">
+    <div class="mm-main">
+      <Stage :controller="controller" :mount-engine="mount" readonly />
+    </div>
+  </div>
+  <div v-else class="mm-shell" :data-collapsed="String(settings.sidebarCollapsed)">
     <Sidebar @open="openDoc" @create="createDoc" />
     <div class="mm-main">
       <TopBar :engine-ready="controller?.ready ?? false" />
@@ -113,3 +177,39 @@ onBeforeUnmount(() => {
     <Toasts />
   </div>
 </template>
+
+<style scoped>
+.mm-embed-state {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--mm-text-soft);
+  font-size: 13px;
+}
+
+.mm-embed-error {
+  max-width: 360px;
+  text-align: center;
+}
+
+.mm-embed-error h1 {
+  margin: 0 0 8px;
+  color: var(--mm-text);
+  font-size: 16px;
+}
+
+.mm-embed-error p {
+  margin: 0 0 6px;
+  line-height: 1.7;
+}
+
+.mm-embed-hint {
+  color: var(--mm-text-faint);
+  font-size: 12px;
+}
+
+.mm-shell--embed {
+  background: var(--mm-embed-bg, var(--mm-paper));
+}
+</style>

@@ -10,10 +10,14 @@ import { useViewStore } from '@/stores/view'
 import NodeToolbar from './NodeToolbar.vue'
 import InlineEditor from './InlineEditor.vue'
 
-const props = defineProps<{
-  controller: MindmapController | null
-  mountEngine: (el: HTMLElement) => void
-}>()
+const props = withDefaults(
+  defineProps<{
+    controller: MindmapController | null
+    mountEngine: (el: HTMLElement) => void
+    readonly?: boolean
+  }>(),
+  { readonly: false },
+)
 
 const docs = useDocumentStore()
 const settings = useSettingsStore()
@@ -62,7 +66,7 @@ function updateOverlay() {
 
 onMounted(() => {
   if (mountEl.value) props.mountEngine(mountEl.value)
-  frame = window.requestAnimationFrame(updateOverlay)
+  if (!props.readonly) frame = window.requestAnimationFrame(updateOverlay)
 })
 
 onBeforeUnmount(() => window.cancelAnimationFrame(frame))
@@ -88,6 +92,7 @@ function nodeIdFrom(event: MouseEvent | PointerEvent): string | null {
 }
 
 function onPointerDown(event: PointerEvent) {
+  if (props.readonly) return
   const target = event.target as HTMLElement | null
   if (target?.closest('.mm-toolbar, .mm-inline-editor, .mm-zoombar')) return
   if (docs.editingId) {
@@ -103,6 +108,7 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onDoubleClick(event: MouseEvent) {
+  if (props.readonly) return
   const id = nodeIdFrom(event)
   if (id) docs.startEditing(id)
 }
@@ -151,6 +157,7 @@ const dragCard = computed(() => {
     class="mm-canvas"
     :data-dragging="String(drag.active)"
     :data-pending="String(drag.pending)"
+    :data-embed="String(readonly)"
     role="application"
     aria-label="思维导图画布"
     @pointerdown="onPointerDown"
@@ -175,7 +182,7 @@ const dragCard = computed(() => {
     </div>
 
     <NodeToolbar
-      v-if="toolbarRect && docs.doc"
+      v-if="!readonly && toolbarRect && docs.doc"
       :rect="toolbarRect"
       :zoom="view.zoom"
       :can-fold="(docs.doc.nodes[docs.selectedId ?? '']?.children.length ?? 0) > 0"
@@ -188,7 +195,7 @@ const dragCard = computed(() => {
     />
 
     <InlineEditor
-      v-if="editorRect && editingNode && docs.editingId"
+      v-if="!readonly && editorRect && editingNode && docs.editingId"
       :key="docs.editingId"
       :rect="editorRect"
       :text="editingNode.text"
@@ -208,7 +215,7 @@ const dragCard = computed(() => {
       {{ dragCard.text }}
     </div>
 
-    <div class="mm-zoombar" role="group" aria-label="缩放">
+    <div v-if="!readonly" class="mm-zoombar" role="group" aria-label="缩放">
       <button class="mm-icon-btn" type="button" title="缩小 (-)" @click="zoomBy(1 / 1.2)">
         <Minus :size="15" />
       </button>
@@ -227,6 +234,16 @@ const dragCard = computed(() => {
 </template>
 
 <style scoped>
+.mm-canvas[data-embed='true'] {
+  background: var(--mm-embed-bg, var(--mm-paper));
+  cursor: default;
+}
+
+.mm-canvas[data-embed='true'] .stage-engine svg [data-node-id],
+.mm-canvas[data-embed='true'] .stage-engine svg [data-key^='node:'] {
+  cursor: default;
+}
+
 .stage-engine {
   position: absolute;
   inset: 0;
